@@ -67,7 +67,13 @@ jobs:
         run: |
           set -euo pipefail
           git submodule update --init --depth 1 drivers/DarwinBoot
+          # workaround (not upstream): XNU early bootstrap needs the kernel window placed at the
+          # 32 MiB block offset of Kernel->Base; DarwinBoot's 2 MiB BLOCK_SIZE picks an address
+          # that hangs right after the MMU is enabled (green/blue/magenta bars, no further output).
+          sed -i 's/^#define BLOCK_SIZE   SIZE_2MB$/#define BLOCK_SIZE   SIZE_32MB/' drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
+          grep -n '^#define BLOCK_SIZE   SIZE_32MB$' drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c
           cp -R drivers/DarwinBoot/DarwinBootPkg package/DarwinBootPkg
+          grep -n '^#define BLOCK_SIZE   SIZE_32MB$' package/DarwinBootPkg/Driver/DarwinBoot.c
           ls -la package/DarwinBootPkg/Driver/DarwinBoot.inf
 
       - name: Check out uefi-uke with submodules
