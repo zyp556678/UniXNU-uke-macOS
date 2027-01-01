@@ -65,6 +65,8 @@ jobs:
         working-directory: UniXNU
         run: |
           set -euo pipefail
+          # workaround: cache the pinned sm7675 SoC layer in out/feeds first (ipsw fetch alone stops with "SoC sm7675 is not cached")
+          ./unixnu defconfig uke-macos_defconfig -D ../UniXNU-uke
           ./unixnu ipsw fetch OS -D ../UniXNU-uke | tee /tmp/os-member.txt
 
       - name: Build the ${{ inputs.data_gib || '192' }} GiB macOS Data seed
