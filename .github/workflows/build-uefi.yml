@@ -66,11 +66,30 @@ jobs:
         working-directory: UniXNU
         run: |
           set -euo pipefail
-          git submodule update --init --depth 1 drivers/DarwinBoot
+          # The UniXNU@macos gitlink still pins DarwinBoot main@80d1695e
+          # (2026-11-02), which predates the dynamic high-window ("window auto"),
+          # EfiBootServicesData accounting and outside-memory adoption needed to
+          # hand XNU ~7.2 GiB on 8 GB uke hardware. Build against the verified
+          # r16-uke fork instead (README: 7.20 GiB usable on Pad 7).
+          rm -rf drivers/DarwinBoot
+          git clone --depth 1 --branch r16-uke https://github.com/TongHuaQWQ/DarwinBoot.git drivers/DarwinBoot
+          test "$(git -C drivers/DarwinBoot rev-parse HEAD)" = "510e17dcaa750896677a03cbc8eea9a2cdc3616c"
+          git -C drivers/DarwinBoot log -1 --oneline
           cp -R drivers/DarwinBoot/DarwinBootPkg package/DarwinBootPkg
           # Apply 16 KiB 32 MiB L2 block alignment (patches/exp-16k/darwinboot-32mb-block.patch):
           # 16 KiB XNU start.s requires PhysicalBase % 32 MiB == Kernel.Base % 32 MiB (0x1004000).
-          python3 -c 'from pathlib import Path; [p.write_text(p.read_text().replace("#define BLOCK_SIZE   SIZE_2MB", "#define BLOCK_SIZE   SIZE_32MB").replace("#define BLOCK_SIZE SIZE_2MB", "#define BLOCK_SIZE SIZE_32MB")) for p in (Path("drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c"), Path("package/DarwinBootPkg/Driver/DarwinBoot.c"))]; assert all("SIZE_32MB" in p.read_text() for p in (Path("drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c"), Path("package/DarwinBootPkg/Driver/DarwinBoot.c")))'
+          # r16-uke formats the macro with 9 spaces, so use a whitespace-tolerant regex.
+          python3 - <<'PY'
+          import re
+          from pathlib import Path
+          for rel in ("drivers/DarwinBoot/DarwinBootPkg/Driver/DarwinBoot.c", "package/DarwinBootPkg/Driver/DarwinBoot.c"):
+              p = Path(rel)
+              text = p.read_text()
+              new, count = re.subn(r"(#define\s+BLOCK_SIZE\s+)SIZE_2MB\b", r"\1SIZE_32MB", text, count=1)
+              if count != 1 or "SIZE_32MB" not in new:
+                  raise SystemExit(f"BLOCK_SIZE alignment rewrite failed for {rel} (matched {count})")
+              p.write_text(new)
+          PY
           grep -n "BLOCK_SIZE" package/DarwinBootPkg/Driver/DarwinBoot.c
           ls -la package/DarwinBootPkg/Driver/DarwinBoot.inf
 
